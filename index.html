@@ -530,7 +530,7 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('button[d
     if(d.rsalvar){await salvarRascunhos();toast('Rascunho salvo. Ele fica guardado até o fim do dia.')}
     if(d.renviar){await salvarRascunhos();const rs=rascunhosMeus();if(!rs.length)return;
       if(!confirm(`Enviar ${rs.length===1?'1 arquivo':rs.length+' arquivos'} para o escritório? Depois de enviar, você não vê mais esses arquivos.`))return;
-      const nomes=[];for(const e of rs){await db.collection('envios').doc(e.id).update({status:'novo',enviadoEm:nowISO()});nomes.push(e.arquivo&&e.arquivo.nome)}S.envioSent=nomes;render()}}
+      const nomes=[];for(const e of rs){const {data,error}=await nuvem.sb.rpc('enviar_rascunho',{p_id:e.id});if(error||!data)throw error||new Error('não enviado');nomes.push(e.arquivo&&e.arquivo.nome)}await nuvem.atualizarTudo();S.envioSent=nomes;render()}}
   catch(e){toast('Não foi possível concluir agora. Tente de novo.')}finally{t.disabled=false}});
 
 /* ===== Enviar e ler (quem lança) ===== */
