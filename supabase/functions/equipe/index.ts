@@ -1,5 +1,5 @@
 // Cadastro da equipe (só o servidor cria contas; o cadastro público fica desligado).
-// Ações: criar_admin (link de primeiro acesso, uma vez), criar, senha, remover.
+// Ações: criar_admin (link de primeiro acesso, vale `usos` vezes), criar, senha, remover.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -59,14 +59,18 @@ Deno.serve(async (req) => {
     if (b.acao === "criar_admin") {
       if (!nomeOk(b.nome) || !emailOk(b.email) || !senhaOk(b.senha) || typeof b.codigo !== "string") return erro("Preencha nome, e-mail e uma senha de 8 letras ou mais.");
       const { data } = await adm.from("docs").select("dados").eq("colecao", "config").eq("id", "setup").maybeSingle();
-      const hash = (data?.dados as { hash?: string } | undefined)?.hash;
+      const setup = (data?.dados ?? {}) as { hash?: string; usos?: number };
+      const hash = setup.hash;
       if (!hash) return erro("Este link já foi usado. Entre com o e-mail e a senha do administrador.", 410);
       if (!igual(await sha256(b.codigo), hash)) return erro("Link inválido.", 403);
       const id = await criarConta(b.email, b.senha, b.nome.trim());
       const eq = await lerEquipe();
       eq.membros[id] = { nome: b.nome.trim(), papel: "admin", perms: {} };
       await gravarEquipe(eq);
-      await adm.from("docs").delete().eq("colecao", "config").eq("id", "setup");
+      // O link vale para `usos` administradores (padrão 1; o dono e o sócio = 2) e depois some.
+      const resta = (Number(setup.usos) || 1) - 1;
+      if (resta > 0) await adm.from("docs").update({ dados: { ...setup, usos: resta } }).eq("colecao", "config").eq("id", "setup");
+      else await adm.from("docs").delete().eq("colecao", "config").eq("id", "setup");
       return resp({ ok: true });
     }
 
