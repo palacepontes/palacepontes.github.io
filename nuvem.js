@@ -104,7 +104,8 @@
       const id = uid + '/' + crypto.randomUUID();
       const { error } = await sb.storage.from(BALDE).upload(id, blob, { contentType: opt.type || blob.type || 'application/octet-stream' });
       if (error) throw error;
-      return { id, sizeBytes: blob.size, url: await linkAssinado(id) };
+      // O link só funciona para quem pode ver o arquivo (a funcionária só depois que o rascunho existe).
+      return { id, sizeBytes: blob.size, url: await linkAssinado(id).catch(() => null) };
     },
     async delete(id) { await sb.storage.from(BALDE).remove([id]); },
   };
