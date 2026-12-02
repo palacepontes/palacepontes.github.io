@@ -97,6 +97,7 @@ def resumo_da_nota(xml):
         "cnpj_emitente": pega(".//nfe:CNPJ", ".//nfe:emit/nfe:CNPJ"),
         "valor": float(pega(".//nfe:vNF", ".//nfe:ICMSTot/nfe:vNF") or 0) or None,
         "emitida_em": pega(".//nfe:dhEmi", ".//nfe:ide/nfe:dhEmi"),
+        "numero": pega(".//nfe:ide/nfe:nNF"),
     }
 
 
@@ -123,14 +124,32 @@ class Supabase:
         if completa:
             caminho = f"sefaz/{info['chave']}.xml"
             r = requests.post(f"{self.url}/storage/v1/object/arquivos/{caminho}", data=xml.encode(), timeout=60,
-                              headers={**self.h, "Content-Type": "text/plain", "x-upsert": "true"})
+                              headers={**self.h, "Content-Type": "text/plain", "x-upsert": "true", "cache-control": "max-age=0"})
             r.raise_for_status()
             # Vira envio "novo": aparece para quem lança, que lê o XML direto no app.
             self._upsert("docs", {"colecao": "envios", "id": "sefaz-" + info["chave"], "dados": {
                 "arquivo": {"id": caminho, "nome": f"NF-e {info['chave']}.xml", "tipo": "text/plain", "tamanho": len(xml)},
                 "tipo": "compra", "obs": f"Baixada da Receita · {info.get('emitente') or ''}".strip(" ·"),
                 "status": "novo", "origem": "sefaz", "criadoEm": agora()}})
-        self._upsert("nfe_recebidas", {**info, "situacao": "completa" if completa else "resumo", "xml_path": caminho})
+            # Conferência do material já aberta (só produtos e quantidades): quem recebe confere, o administrador aprova.
+            self._upsert("docs", {"colecao": "conferencias", "id": "cf-nfe-" + info["chave"], "dados": {
+                "chave": info["chave"], "fornecedor": (info.get("emitente") or "").upper(), "numero": info.get("numero") or "",
+                "data": (info.get("emitida_em") or "")[:10], "itens": itens_da_nota(xml) or [{"produto": "Nota inteira", "quant": None, "un": ""}],
+                "status": "aguardando", "aprovacao": "pendente", "origem": "sefaz", "criadoEm": agora()}})
+        self._upsert("nfe_recebidas", {**{k: v for k, v in info.items() if k != "numero"}, "situacao": "completa" if completa else "resumo", "xml_path": caminho})
+
+
+def itens_da_nota(xml):
+    """Produtos e quantidades de uma NF-e completa (procNFe), para a conferência do material."""
+    raiz = ET.fromstring(xml)
+    out = []
+    for det in raiz.findall(".//nfe:det", NS):
+        p = det.find("nfe:prod", NS)
+        if p is None:
+            continue
+        q = p.findtext("nfe:qCom", namespaces=NS)
+        out.append({"produto": (p.findtext("nfe:xProd", "", NS) or "")[:160], "quant": float(q) if q else None, "un": p.findtext("nfe:uCom", "", NS) or ""})
+    return out
 
 
 def manifestar_ciencia(cert, cnpj, chave):

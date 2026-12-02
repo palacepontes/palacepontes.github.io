@@ -102,7 +102,7 @@
     async upload(blob, opt = {}) {
       if (blob.size > 20 * 1024 * 1024) throw { code: 'too_large' };
       const id = uid + '/' + crypto.randomUUID();
-      const { error } = await sb.storage.from(BALDE).upload(id, blob, { contentType: opt.type || blob.type || 'application/octet-stream' });
+      const { error } = await sb.storage.from(BALDE).upload(id, blob, { contentType: opt.type || blob.type || 'application/octet-stream', cacheControl: '0' });
       if (error) throw error;
       // O link só funciona para quem pode ver o arquivo (a funcionária só depois que o rascunho existe).
       return { id, sizeBytes: blob.size, url: await linkAssinado(id).catch(() => null) };
