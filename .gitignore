@@ -1,0 +1,8 @@
+.DS_Store
+.env*
+*.pfx
+*.pem
+*.p12
+supabase/.temp/
+historico.json
+compras-historico.json
