@@ -218,6 +218,7 @@
     return i < 0 ? extra + html : html.slice(0, i + 10) + extra + html.slice(i + 10);
   };
   Object.assign(VIEWS, { conferir: vConferir, pagar: vPagar, precos: vPrecos, extrato: vExtrato });
+  window.contasAPagar = contasAPagar;
 
   /* ===== Eventos ===== */
   const resp = (k) => { const [id, i] = k.split('|'); return [id, S.confResp[id] && S.confResp[id][+i]]; };

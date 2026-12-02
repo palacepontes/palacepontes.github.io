@@ -18,6 +18,11 @@
       e1: { arquivo: { id: 'ex1', nome: 'nota-ceasa.jpg' }, tipo: 'compra', obs: 'unidade IMSC', valor: 286.02, status: 'novo', criadoPor: 'u2', criadoEm: hoje },
       e2: { arquivo: { id: 'ex2', nome: 'relatorio-pagamento.pdf' }, tipo: papel === 'envio' ? 'pagamento' : 'pagamento', obs: '', valor: 41975.57, status: papel === 'envio' ? 'rascunho' : 'novo', criadoPor: papel === 'envio' ? 'u1' : 'u2', criadoEm: hoje },
     },
+    agenda: (() => { const h = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }), m = (n) => { const x = new Date(h + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+      return { a1: { titulo: 'Reunião com a MICROSAL', data: h, hora: '10:00', local: 'Escritório', obs: 'levar planilha de preços', repetir: '', feito: false },
+        a2: { titulo: 'Entrega da CEASA na cozinha IMSC', data: h, hora: '07:00', local: '', obs: '', repetir: 'semanal', feitos: [] },
+        a3: { titulo: 'Renovar contrato da ALLTAPE', data: m(3), hora: '', local: '', obs: '', repetir: '', feito: false },
+        a4: { titulo: 'Pagar aluguel', data: m(-1), hora: '', local: '', obs: '', repetir: '', feito: false } }; })(),
     conferencias: {
       'cf-c1': { compraId: 'c1', fornecedor: 'PAVAN ALIMENTOS', numero: '138945', data: d(3), unidade: 'IMSC', itens: [{ produto: 'Arroz 5 kg', quant: 40 }, { produto: 'Feijão 1 kg', quant: 120 }], status: papel === 'envio' ? 'aguardando' : 'divergencia', aprovacao: 'pendente',
         respostas: [{ ok: true }, { ok: false, recebido: 100, obs: 'faltaram 20 pacotes' }], conferidoPor: 'u2', conferidoEm: hoje },
