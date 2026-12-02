@@ -12,11 +12,16 @@
       nota('n6', 'saida', 9, 286.02, 'TRÊS IRMÃOS', { numero: '53479', status: 'conferir' }),
     ]),
     compras: {
-      c1: { fornecedor: 'PAVAN ALIMENTOS', numero: '138945', data: d(3), valor: 4308, unidade: 'IMSC', situacao: 'a pagar', itens: [{ produto: 'Arroz 5 kg', categoria: 'Mercearia', quant: 40, vUnit: 27.5, total: 1100 }, { produto: 'Feijão 1 kg', categoria: 'Mercearia', quant: 120, vUnit: 8.9, total: 1068 }], criadoEm: hoje },
+      c1: { fornecedor: 'PAVAN ALIMENTOS', numero: '138945', data: d(3), valor: 4308, unidade: 'IMSC', vencimento: d(4), aprovacao: 'pendente', conferencia: 'divergencia', itens: [{ produto: 'Arroz 5 kg', categoria: 'Mercearia', quant: 40, vUnit: 27.5, total: 1100 }, { produto: 'Feijão 1 kg', categoria: 'Mercearia', quant: 120, vUnit: 8.9, total: 1068 }], criadoEm: hoje },
     },
     envios: {
       e1: { arquivo: { id: 'ex1', nome: 'nota-ceasa.jpg' }, tipo: 'compra', obs: 'unidade IMSC', valor: 286.02, status: 'novo', criadoPor: 'u2', criadoEm: hoje },
       e2: { arquivo: { id: 'ex2', nome: 'relatorio-pagamento.pdf' }, tipo: papel === 'envio' ? 'pagamento' : 'pagamento', obs: '', valor: 41975.57, status: papel === 'envio' ? 'rascunho' : 'novo', criadoPor: papel === 'envio' ? 'u1' : 'u2', criadoEm: hoje },
+    },
+    conferencias: {
+      'cf-c1': { compraId: 'c1', fornecedor: 'PAVAN ALIMENTOS', numero: '138945', data: d(3), unidade: 'IMSC', itens: [{ produto: 'Arroz 5 kg', quant: 40 }, { produto: 'Feijão 1 kg', quant: 120 }], status: papel === 'envio' ? 'aguardando' : 'divergencia', aprovacao: 'pendente',
+        respostas: [{ ok: true }, { ok: false, recebido: 100, obs: 'faltaram 20 pacotes' }], conferidoPor: 'u2', conferidoEm: hoje },
+      'cf-c2': { compraId: 'c2', fornecedor: 'COMPRE FÁCIL', numero: '77120', data: d(9), unidade: 'MICROSAL', itens: [{ produto: 'Óleo de soja 900 ml', quant: 60 }, { produto: 'Açúcar 5 kg', quant: 10 }], status: 'aguardando', aprovacao: 'pendente' },
     },
     pagamentos: {}, ponto: {}, pedidos: {},
   };

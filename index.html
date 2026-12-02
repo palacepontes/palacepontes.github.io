@@ -206,6 +206,11 @@ nav.tabs button[aria-current="page"]{background:var(--surface-2);color:var(--acc
 .rasc .v{text-align:right}
 .totdia{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .totdia b{font-size:18px}
+.banner.aviso{display:block;width:100%;text-align:left;border:0;cursor:pointer;font:inherit;font-size:15px;line-height:1.4;padding:12px 14px;min-height:44px}
+.atalhos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.conf-item{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
+.conf-item.ok b{color:var(--in)} .conf-item.prob b{color:var(--out)}
+.conf-item .seg button{min-height:48px;font-size:15px}
 .link{min-height:36px;padding:6px 4px}
 @media (max-width:760px){
   body{font-size:16px}
@@ -345,7 +350,7 @@ async function boot(){loadHist();
   db.doc('config/equipe').onSnapshot(s=>{S.equipe=s.exists?s.data():{membros:{}};if(!S.equipe.membros)S.equipe.membros={};S.ready=true;render()},()=>{});
   db.collection('notas').onSnapshot(snap=>{S.notas=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache){clearTimeout(timer);S.stale=false}resolveNames();render()},
     e=>{clearTimeout(timer);S.dbErr=e.code==='revoked'?'Seu acesso a este app mudou. Recarregue a página.':'Não foi possível ler os lançamentos agora. Recarregue a página em instantes.';render()});
-  sub('compras','compras');sub('pagamentos','pags');sub('ponto','ponto');sub('envios','envios',resolveNames);sub('pedidos','pedidos');
+  sub('compras','compras');sub('conferencias','confs');sub('pagamentos','pags');sub('ponto','ponto');sub('envios','envios',resolveNames);sub('pedidos','pedidos');
 }
 async function resolveNames(){if(!user)return;const ids=[...new Set(S.notas.map(n=>n.criadoPor).concat(S.envios.map(e=>e.criadoPor)).filter(Boolean))].filter(i=>!(i in S.names));if(!ids.length)return;
   try{const ps=await user.profiles(ids);for(const i of ids)S.names[i]=(ps[i]&&ps[i].name)||'';render()}catch(e){}}
@@ -753,6 +758,7 @@ async function saveQ(q){q.err=null;try{
     c.itens=(c.itens||[]).map(i=>({...i,total:parseMoney(i.total),vUnit:i.vUnit===''||i.vUnit==null?null:parseMoney(i.vUnit),quant:i.quant===''||i.quant==null?null:Number(String(i.quant).replace(',','.'))||null,familia:S.cfg.famDe[i.categoria]||''}));
     const arq=await attach(q);const doc=clean({...c,arquivo:arq,origem:q.origem||'manual',criadoPor:S.me,criadoEm:nowISO()});
     await ref.set(doc);
+    try{await criarConferencia(id,doc)}catch(e){}
     if(c.pagoAgora){await db.collection('notas').doc('n'+rid()).set(clean({tipo:'saida',numero:c.numero,data:today,valor:c.valor,contraparte:c.fornecedor,contraparteDoc:c.cnpj,categoria:'fornecedores',descricao:'compra '+c.fornecedor,compraId:id,arquivo:arq,status:'ok',origem:'compra',semana:semanaDe(today),criadoPor:S.me,criadoEm:nowISO()}))}
     toast(`Compra ${c.fornecedor} lançada: ${BRL(c.valor)}`)}
   else if(q.kind==='pagamento'){const pg=q.pg;if(!(pg.linhas||[]).length){q.err='O relatório não tem linhas.';return render()}if(findPagDup(pg)){q.err='Este relatório já foi lançado.';return render()}
@@ -1058,3 +1064,4 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.detail){S.detail=
   if(ev==='dragover')dz.classList.add('over');else dz.classList.remove('over');if(ev==='drop'&&e.dataTransfer.files.length&&writable())addFiles([...e.dataTransfer.files])}));
 render();boot();
 </script>
+<script src="extras.js"></script>
