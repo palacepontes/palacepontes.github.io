@@ -34,6 +34,14 @@
 
   const aguardando = () => S.confs.filter((c) => c.status === 'aguardando').sort((a, b) => (a.data || '').localeCompare(b.data || ''));
   const paraAprovar = () => S.confs.filter((c) => c.status !== 'aguardando' && (c.aprovacao || 'pendente') === 'pendente').sort((a, b) => (a.conferidoEm || '').localeCompare(b.conferidoEm || ''));
+  const minhas = () => S.confs.filter((c) => c.status !== 'aguardando' && c.conferidoPor === S.me && (c.aprovacao || 'pendente') === 'pendente');
+  const decididas = () => S.confs.filter((c) => c.status !== 'aguardando' && (c.aprovacao || 'pendente') !== 'pendente' && (c.aprovadoEm || c.conferidoEm || '') >= maisDias(hojeS(), -30))
+    .sort((a, b) => (b.aprovadoEm || '').localeCompare(a.aprovadoEm || ''));
+  const linhaVoltar = (cf) => `<div class="item" style="cursor:default"><span class="ico ${cf.status === 'divergencia' ? 's' : 'e'}">${cf.status === 'divergencia' ? '!' : '✓'}</span>
+    <span style="min-width:0;display:flex;flex-direction:column"><span class="t">${esc(cf.fornecedor || 'Fornecedor')}</span><span class="s">${[cf.numero && 'Nota ' + esc(cf.numero),
+      cf.status === 'divergencia' ? 'com problema' : cf.status === 'dispensada' ? 'sem conferência' : 'tudo certo',
+      cf.aprovacao === 'aprovada' ? 'aprovada' : cf.aprovacao === 'recusada' ? 'recusada' : 'esperando aprovação'].filter(Boolean).join(' · ')}</span></span>
+    <span class="r"><button class="btn ghost sm" data-cvoltar="${esc(cf.id)}">Voltar para a conferência</button></span></div>`;
   const compraDe = (cf) => S.compras.find((c) => c.id === cf.compraId);
 
   function cartaoConferir(cf) {
@@ -59,13 +67,15 @@
       ${prob ? `<div class="list">${cf.itens.map((it, i) => { const r = (cf.respostas || [])[i] || {}; return r.ok === false ? `<div class="conf-item prob"><b>${esc(it.produto)}</b>
         <div style="font-size:14px">Na nota: ${qtd(it.quant)} ${esc(it.un || '')}${r.recebido != null ? ` · chegou: <b>${qtd(r.recebido)}</b>` : ''}${r.obs ? ` · ${esc(r.obs)}` : ''}</div></div>` : ''; }).join('')}</div>` : ''}
       ${cf.obsConferencia ? `<div class="warnbox">${esc(cf.obsConferencia)}</div>` : ''}
-      <div class="row-btns"><button class="btn" data-caprova="${esc(cf.id)}">Aprovar nota</button><button class="btn ghost" data-crecusa="${esc(cf.id)}">Recusar</button></div></section>`;
+      <div class="row-btns"><button class="btn" data-caprova="${esc(cf.id)}">Aprovar nota</button><button class="btn ghost" data-crecusa="${esc(cf.id)}">Recusar</button><button class="btn ghost" data-cvoltar="${esc(cf.id)}">Voltar para a conferência</button></div></section>`;
   }
 
   function vConferir() {
     const ag = aguardando();
     if (!can('ler')) return `<section class="card"><h2 style="font-size:20px">Conferir material</h2><p class="muted" style="margin:0">Quando o material chegar, confira item por item e toque em <b>Confirmar conferência</b>. A nota vai para o administrador aprovar.</p></section>
-      ${ag.length ? ag.map(cartaoConferir).join('') : '<section class="card"><div class="empty">Nenhuma nota esperando conferência.</div></section>'}`;
+      ${ag.length ? ag.map(cartaoConferir).join('') : '<section class="card"><div class="empty">Nenhuma nota esperando conferência.</div></section>'}
+      ${minhas().length ? `<section class="card"><h3 style="font-size:16px">Você já conferiu</h3><p class="muted" style="margin:0;font-size:14px">Marcou errado? Volte a nota para a conferência enquanto o administrador não aprovou.</p>
+        <div class="list">${minhas().map(linhaVoltar).join('')}</div></section>` : ''}`;
     const ap = paraAprovar();
     return `<div class="row-btns"><button class="btn ghost sm" data-go="inicio">‹ Início</button></div>
       <section class="card"><h2 style="font-size:20px">Aprovar notas (${ap.length})</h2><p class="muted" style="margin:0">Notas já conferidas por quem recebeu o material. Aprovada, a nota entra nas contas a pagar; recusada, fica marcada para devolver ou cobrar do fornecedor.</p></section>
@@ -73,7 +83,8 @@
       <section class="card"><h3 style="font-size:16px">Esperando conferência (${ag.length})</h3>${ag.length ? `<div class="list">${ag.map((cf) => `<div class="item" style="cursor:default"><span class="ico s">…</span>
         <span style="min-width:0;display:flex;flex-direction:column"><span class="t">${esc(cf.fornecedor)}</span><span class="s">${cf.numero ? 'Nota ' + esc(cf.numero) + ' · ' : ''}${cf.data ? fmtD(cf.data) : ''} · ${cf.itens.length} ${cf.itens.length === 1 ? 'item' : 'itens'}</span></span>
         <span class="r"><button class="btn ghost sm" data-csem="${esc(cf.id)}">Aprovar sem conferir</button></span></div>`).join('')}</div>` : '<div class="empty">Nenhuma.</div>'}
-        ${can('conferir') && ag.length ? `<details class="more"><summary>Conferir eu mesmo</summary>${ag.map(cartaoConferir).join('')}</details>` : ''}</section>`;
+        ${can('conferir') && ag.length ? `<details class="more"><summary>Conferir eu mesmo</summary>${ag.map(cartaoConferir).join('')}</details>` : ''}</section>
+      ${decididas().length ? `<section class="card"><details class="more"><summary>Já decididas nos últimos 30 dias (${decididas().length})</summary><div class="list">${decididas().map(linhaVoltar).join('')}</div></details></section>` : ''}`;
   }
 
   /* ===== Contas a pagar ===== */
@@ -253,6 +264,15 @@
         await db.collection('conferencias').doc(id).update({ ...(d.csem ? { status: 'dispensada' } : {}), aprovacao: 'aprovada', aprovadoPor: S.me, aprovadoEm: nowISO() });
         if (cf.compraId) await db.collection('compras').doc(cf.compraId).update({ aprovacao: 'aprovada', ...(d.csem ? { conferencia: 'dispensada' } : {}) });
         return toast('Nota aprovada. Ela entra nas contas a pagar.');
+      }
+      if (d.cvoltar) {
+        const cf = S.confs.find((x) => x.id === d.cvoltar); if (!cf) return;
+        if (!confirm(`Voltar a nota ${cf.numero || ''} de ${cf.fornecedor || 'fornecedor'} para a conferência? O que foi marcado${cf.aprovacao && cf.aprovacao !== 'pendente' ? ' e a decisão do administrador' : ''} será apagado.`)) return;
+        b.disabled = true;
+        const { error } = await nuvem.sb.rpc('voltar_conferencia', { p_id: cf.id });
+        if (error) { b.disabled = false; return toast(error.code === '22023' ? error.message : 'Não foi possível voltar agora. Tente de novo.'); }
+        delete S.confResp[cf.id]; toast('A nota voltou para a conferência.');
+        return nuvem.atualizarTudo();
       }
       if (d.crecusa) {
         const cf = S.confs.find((x) => x.id === d.crecusa); if (!cf) return;
