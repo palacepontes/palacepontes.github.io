@@ -996,7 +996,9 @@ function vEquipe(){const ms=Object.entries(S.equipe.membros||{});const peds=S.pe
   <section class="card"><h3 style="font-size:16px">Papéis</h3><div class="tblwrap" style="margin:0"><table class="t"><tr><th>Papel</th>${Object.values(PERM_NOMES).map(l=>`<th style="white-space:normal">${l}</th>`).join('')}</tr>
    ${Object.values(PAPEIS).map(pp=>`<tr><td><b>${pp.nome}</b></td>${Object.keys(PERM_NOMES).map(k=>`<td>${pp.p[k]?'✓':''}</td>`).join('')}</tr>`).join('')}</table></div>
    <p class="muted" style="margin:0;font-size:12px">O papel controla o que cada pessoa vê e faz dentro do app. Quem só envia não vê valores, lançamentos, relatórios nem lê as notas: a leitura é feita por quem lança.</p></section>`}
-async function saveEquipe(m){try{await db.doc('config/equipe').set({membros:m});toast('Equipe atualizada.')}catch(e){toast('Não foi possível salvar a equipe.')}}
+// Muda só UM membro, no servidor (não regrava a equipe inteira com uma cópia velha). A equipe nunca fica sem administrador.
+const ehAdminEf=x=>x&&(x.perms&&'admin' in x.perms?!!x.perms.admin:x.papel==='admin');
+async function saveMembro(id,x){try{const {error}=await nuvem.sb.rpc('equipe_mudar',{p_id:id,p_membro:x});if(error)throw error;toast('Equipe atualizada.')}catch(e){toast(/administrador/.test((e&&e.message)||'')?e.message:'Não foi possível salvar a equipe.')}return nuvem.atualizarTudo()}
 
 /* ===== eventos ===== */
 function target(p){if(p==='d')return S.detail&&S.detail.obj;const q=S.queue.find(q=>'q'+q.key===p);return q?qObj(q):null}
@@ -1038,7 +1040,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
   if(d.addemp){cfgDraft.empresa=(cfgDraft.empresa||[]).concat([{nome:'',cnpj:''}]);return render()}if(d.addfunc){cfgDraft.funcionarios=(cfgDraft.funcionarios||[]).concat([{nome:'',jornada:'08:00',sabado:'04:00',entrada:''}]);return render()}
   if(d.savecfg)return saveCfg();
   if(d.pedir){const nome=(($('#pnome')||{}).value||S.myName||'').trim();try{await db.collection('pedidos').doc(S.me).set({nome,em:nowISO()});toast('Pedido enviado.')}catch(err){toast('Não foi possível enviar o pedido. Seu acesso ao link precisa ser de Editor.')}return}
-  if(d.aprovar){const p=S.pedidos.find(x=>x.id===d.aprovar);const papel=($('#pp-'+CSS.escape(d.aprovar))||{}).value||'envio';const m={...S.equipe.membros,[d.aprovar]:{nome:p.nome||'',papel,perms:{}}};await saveEquipe(m);db.collection('pedidos').doc(d.aprovar).delete().catch(()=>{});return}
+  if(d.aprovar){const p=S.pedidos.find(x=>x.id===d.aprovar);const papel=($('#pp-'+CSS.escape(d.aprovar))||{}).value||'envio';await saveMembro(d.aprovar,{nome:p.nome||'',papel,perms:{}});db.collection('pedidos').doc(d.aprovar).delete().catch(()=>{});return}
   if(d.recusar){db.collection('pedidos').doc(d.recusar).delete().catch(()=>{});return}
   if(d.remover){if(!confirm('Remover esta pessoa? Ela perde o acesso.'))return;const r=await nuvem.chamarFuncao('equipe',{acao:'remover',id:d.remover});toast(r.ok?'Pessoa removida.':(r.erro||'Não foi possível remover.'));return nuvem.atualizarTudo()}
   if(d.novasenha){const senha=prompt('Nova senha (8 letras ou mais):');if(!senha)return;const r=await nuvem.chamarFuncao('equipe',{acao:'senha',id:d.novasenha,senha});return toast(r.ok?'Senha trocada. Mande a nova senha para a pessoa.':(r.erro||'Não foi possível trocar.'))}
@@ -1062,7 +1064,8 @@ document.addEventListener('change',async e=>{const t=e.target;const d=t.dataset;
     if(/^itens\.\d+\.(quant|vUnit)$/.test(d.k)){const ix=+d.k.split('.')[1];const it=o.itens[ix];const q=Number(String(it.quant??'').replace(',','.')),u=parseMoney(it.vUnit);if(q&&u){it.total=r2(q*u)}rerenderP(d.p);return}
     if(d.k==='mes'&&o.dias){fillMonthDays(o);rerenderP(d.p);return}
     if(/^dias\.|^linhas\.|^funcionario$|^data$/.test(d.k))rerenderP(d.p);return}
-  if(d.mem){const m=clone(S.equipe.membros);const x=m[d.mem];if(!x)return;if(d.perm){x.perms=x.perms||{};x.perms[d.perm]=t.checked}else{x[d.mk]=t.value;if(d.mk==='papel')x.perms={}}return saveEquipe(m)}});
+  if(d.mem){const m=clone(S.equipe.membros);const x=m[d.mem];if(!x)return;if(d.perm){x.perms=x.perms||{};x.perms[d.perm]=t.checked}else{x[d.mk]=t.value;if(d.mk==='papel')x.perms={}}
+    if(!Object.values(m).some(ehAdminEf)){toast('Precisa ficar pelo menos um administrador na equipe.');return render()}return saveMembro(d.mem,x)}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.detail){S.detail=null;renderLayer()}});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const dz=e.target.closest&&e.target.closest('#drop');if(!dz)return;e.preventDefault();
   if(ev==='dragover')dz.classList.add('over');else dz.classList.remove('over');if(ev==='drop'&&e.dataTransfer.files.length&&writable())addFiles([...e.dataTransfer.files])}));

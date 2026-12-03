@@ -19,12 +19,6 @@ async function sha256(t: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-function igual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let r = 0;
-  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return r === 0;
-}
 const emailOk = (e: unknown) => typeof e === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
 const senhaOk = (s: unknown) => typeof s === "string" && s.length >= 8 && s.length <= 72;
 const nomeOk = (n: unknown) => typeof n === "string" && n.trim().length >= 2 && n.trim().length <= 80;
@@ -36,9 +30,10 @@ async function lerEquipe() {
   const d = (data?.dados ?? {}) as { membros?: Record<string, unknown> };
   return { ...d, membros: d.membros ?? {} } as { membros: Record<string, any> };
 }
-async function gravarEquipe(e: { membros: Record<string, unknown> }) {
-  const { error } = await adm.from("docs").upsert({ colecao: "config", id: "equipe", dados: e });
-  if (error) throw error;
+// Muda UM membro de forma atômica no banco (null = tira da equipe); o banco recusa deixar a equipe sem administrador.
+async function mudarMembro(id: string, membro: Record<string, unknown> | null) {
+  const { error } = await adm.rpc("_equipe_mudar", { p_id: id, p_membro: membro });
+  if (error) throw new Error(/administrador/.test(error.message) ? "Precisa ficar pelo menos um administrador na equipe." : "Não foi possível salvar a equipe.");
 }
 async function criarConta(email: string, senha: string, nome: string) {
   const { data, error } = await adm.auth.admin.createUser({ email: email.toLowerCase(), password: senha, email_confirm: true, user_metadata: { nome } });
@@ -58,19 +53,19 @@ Deno.serve(async (req) => {
   try {
     if (b.acao === "criar_admin") {
       if (!nomeOk(b.nome) || !emailOk(b.email) || !senhaOk(b.senha) || typeof b.codigo !== "string") return erro("Preencha nome, e-mail e uma senha de 8 letras ou mais.");
-      const { data } = await adm.from("docs").select("dados").eq("colecao", "config").eq("id", "setup").maybeSingle();
-      const setup = (data?.dados ?? {}) as { hash?: string; usos?: number };
-      const hash = setup.hash;
-      if (!hash) return erro("Este link já foi usado. Entre com o e-mail e a senha do administrador.", 410);
-      if (!igual(await sha256(b.codigo), hash)) return erro("Link inválido.", 403);
-      const id = await criarConta(b.email, b.senha, b.nome.trim());
-      const eq = await lerEquipe();
-      eq.membros[id] = { nome: b.nome.trim(), papel: "admin", perms: {} };
-      await gravarEquipe(eq);
-      // O link vale para `usos` administradores (padrão 1; o dono e o sócio = 2) e depois some.
-      const resta = (Number(setup.usos) || 1) - 1;
-      if (resta > 0) await adm.from("docs").update({ dados: { ...setup, usos: resta } }).eq("colecao", "config").eq("id", "setup");
-      else await adm.from("docs").delete().eq("colecao", "config").eq("id", "setup");
+      // O link vale para `usos` administradores (padrão 1). O uso é consumido ANTES de criar a conta (sem corrida)
+      // e volta se a conta não puder ser criada; 10 códigos errados seguidos = 15 min de espera.
+      const hash = await sha256(b.codigo);
+      const { data: r, error: e1 } = await adm.rpc("_consumir_setup", { p_hash: hash });
+      if (e1) throw e1;
+      if (r === "usado") return erro("Este link já foi usado. Entre com o e-mail e a senha do administrador.", 410);
+      if (r === "aguarde") return erro("Muitas tentativas. Espere 15 minutos e tente de novo.", 429);
+      if (r !== "ok") return erro("Link inválido.", 403);
+      let id: string;
+      try { id = await criarConta(b.email, b.senha, b.nome.trim()); }
+      catch (e) { await adm.rpc("_devolver_setup", { p_hash: hash }); throw e; }
+      await mudarMembro(id, { nome: b.nome.trim(), papel: "admin", perms: {} });
+      await adm.from("docs").delete().eq("colecao", "config").eq("id", "setup").eq("dados->>usos", "0");
       return resp({ ok: true });
     }
 
@@ -85,10 +80,16 @@ Deno.serve(async (req) => {
     if (b.acao === "criar") {
       if (!nomeOk(b.nome) || !emailOk(b.email) || !senhaOk(b.senha)) return erro("Preencha nome, e-mail e uma senha de 8 letras ou mais.");
       const papel = PAPEIS.includes(b.papel) ? b.papel : "envio";
-      const id = await criarConta(b.email, b.senha, b.nome.trim());
-      const eq = await lerEquipe();
-      eq.membros[id] = { nome: b.nome.trim(), papel, perms: {}, email: b.email.toLowerCase() };
-      await gravarEquipe(eq);
+      // Conta que já existe e não está na equipe (ex.: removida antes) é reaproveitada: senha nova e login liberado.
+      const { data: existente } = await adm.rpc("_conta_por_email", { p_email: b.email });
+      let id: string;
+      if (existente) {
+        if ((await lerEquipe()).membros[existente]) return erro("Essa pessoa já está na equipe.");
+        const { error } = await adm.auth.admin.updateUserById(existente, { password: b.senha, ban_duration: "none", user_metadata: { nome: b.nome.trim() } });
+        if (error) return erro("Não foi possível liberar a conta. Confira a senha.");
+        id = existente;
+      } else id = await criarConta(b.email, b.senha, b.nome.trim());
+      await mudarMembro(id, { nome: b.nome.trim(), papel, perms: {}, email: b.email.toLowerCase() });
       return resp({ ok: true, id });
     }
     if (b.acao === "senha") {
@@ -102,15 +103,13 @@ Deno.serve(async (req) => {
     if (b.acao === "remover") {
       if (typeof b.id !== "string") return erro("Pessoa não informada.");
       if (b.id === u.user.id) return erro("Você não pode remover a si mesmo.");
-      const eq = await lerEquipe();
-      delete eq.membros[b.id];
-      await gravarEquipe(eq);
+      await mudarMembro(b.id, null);
       // Bloqueia o login (dá para desfazer pelo painel do Supabase).
       await adm.auth.admin.updateUserById(b.id, { ban_duration: "876000h" });
       return resp({ ok: true });
     }
     return erro("Ação desconhecida.");
   } catch (e) {
-    return erro(e instanceof Error && /e-mail|conta/.test(e.message) ? e.message : "Não foi possível concluir agora. Tente de novo.", 500);
+    return erro(e instanceof Error && /e-mail|conta|equipe|administrador/.test(e.message) ? e.message : "Não foi possível concluir agora. Tente de novo.", 500);
   }
 });

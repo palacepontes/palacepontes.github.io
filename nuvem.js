@@ -25,11 +25,16 @@
 
   /* ===== banco ===== */
   const ouvintes = new Set();
+  // Versão (atualizado_em) de cada linha lida: o set() só grava se ninguém mudou a linha desde a leitura.
+  const versoes = new Map();
+  const chave = (c, i) => c + '/' + i;
+  const CONFLITO = 'Alguém mudou isto enquanto você editava. Recarregue a página (Atualizar página) e faça de novo.';
   async function lerColecao(c) {
     let out = [];
     for (let de = 0; ; de += 1000) {
-      const { data, error } = await sb.from('docs').select('id,dados').eq('colecao', c).order('id').range(de, de + 999);
+      const { data, error } = await sb.from('docs').select('id,dados,atualizado_em').eq('colecao', c).order('id').range(de, de + 999);
       if (error) throw error;
+      for (const r of data) versoes.set(chave(c, r.id), r.atualizado_em);
       out = out.concat(data);
       if (data.length < 1000) break;
     }
@@ -41,8 +46,9 @@
       if (error) throw error;
       return data;
     }
-    const { data, error } = await sb.from('docs').select('dados').eq('colecao', c).eq('id', i).maybeSingle();
+    const { data, error } = await sb.from('docs').select('dados,atualizado_em').eq('colecao', c).eq('id', i).maybeSingle();
     if (error) throw error;
+    if (data) versoes.set(chave(c, i), data.atualizado_em); else versoes.delete(chave(c, i));
     return data ? data.dados : null;
   }
   const docSnap = (i, d) => ({ id: i, exists: d != null, data: () => d });
@@ -61,17 +67,20 @@
       id,
       async get() { return docSnap(id, await lerDoc(col, id)); },
       async set(dados, opt) {
-        let d = dados;
-        if (opt && opt.merge) d = { ...((await lerDoc(col, id)) || {}), ...dados };
-        const { error } = await sb.from('docs').upsert({ colecao: col, id, dados: d });
-        if (error) throw error;
+        if (opt && opt.merge && (await mesclar(col, id, dados))) return avisarMudanca(col);
+        const v = versoes.get(chave(col, id));
+        let r;
+        // Linha lida antes: só grava se continua na mesma versão. Linha nova: só cria se ninguém criou antes.
+        if (v) r = await sb.from('docs').update({ dados }).eq('colecao', col).eq('id', id).eq('atualizado_em', v).select('atualizado_em');
+        else r = await sb.from('docs').insert({ colecao: col, id, dados }).select('atualizado_em');
+        if (r.error && r.error.code !== '23505') throw r.error;
+        if (r.error || !r.data.length) { aviso(CONFLITO); throw { code: 'conflito', message: CONFLITO }; }
+        versoes.set(chave(col, id), r.data[0].atualizado_em);
         avisarMudanca(col);
       },
+      // Só os campos enviados mudam, mesclados no servidor: não desfaz o que outra pessoa gravou em outros campos.
       async update(dados) {
-        const atual = await lerDoc(col, id);
-        if (atual == null) throw { code: 'not_found', message: 'Documento não encontrado.' };
-        const { error } = await sb.from('docs').update({ dados: { ...atual, ...dados } }).eq('colecao', col).eq('id', id);
-        if (error) throw error;
+        if (!(await mesclar(col, id, dados))) throw { code: 'not_found', message: 'Documento não encontrado.' };
         avisarMudanca(col);
       },
       async delete() {
@@ -81,6 +90,12 @@
       },
       onSnapshot(ok, err) { return ouvir({ doc: true, col, id, ok, err }); },
     };
+  }
+  async function mesclar(col, id, dados) {
+    const { data, error } = await sb.rpc('docs_mesclar', { p_colecao: col, p_id: id, p_dados: dados });
+    if (error) throw error;
+    if (data) versoes.set(chave(col, id), data);
+    return !!data;
   }
   const db = {
     collection: (col) => ({ doc: (id) => docRef(col, id), onSnapshot: (ok, err) => ouvir({ doc: false, col, ok, err }) }),
@@ -93,9 +108,10 @@
   async function linkAssinado(id) {
     const c = links.get(id);
     if (c && c.ate > Date.now()) return c.url;
-    const { data, error } = await sb.storage.from(BALDE).createSignedUrl(id, 3600);
+    // Link curto (60 s), refeito a cada pedido: quem perder o acesso não continua abrindo o arquivo.
+    const { data, error } = await sb.storage.from(BALDE).createSignedUrl(id, 60);
     if (error) throw error;
-    links.set(id, { url: data.signedUrl, ate: Date.now() + 50 * 60 * 1000 });
+    links.set(id, { url: data.signedUrl, ate: Date.now() + 45 * 1000 });
     return data.signedUrl;
   }
   const assets = {
@@ -104,8 +120,8 @@
       const id = uid + '/' + crypto.randomUUID();
       const { error } = await sb.storage.from(BALDE).upload(id, blob, { contentType: opt.type || blob.type || 'application/octet-stream', cacheControl: '0' });
       if (error) throw error;
-      // O link só funciona para quem pode ver o arquivo (a funcionária só depois que o rascunho existe).
-      return { id, sizeBytes: blob.size, url: await linkAssinado(id).catch(() => null) };
+      // A URL é o caminho /_blob/<id>: o clique pede um link novo na hora (o de 60 s venceria na tela).
+      return { id, sizeBytes: blob.size, url: '/_blob/' + encodeURIComponent(id) };
     },
     async delete(id) { await sb.storage.from(BALDE).remove([id]); },
   };

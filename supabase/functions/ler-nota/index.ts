@@ -14,6 +14,8 @@ const CHAVE = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 const MODELO = Deno.env.get("MODELO_LEITURA") ?? "claude-sonnet-5-5";
 const TETO = Number(Deno.env.get("LEITURAS_POR_DIA") ?? "300");
 const TIPOS = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+// O Claude recusa imagem acima de 5 MB; o app já reduz as fotos (até 2000 px), então 4 imagens cabem em 16 MB.
+const MAX_IMAGEM = 5 * 1024 * 1024, MAX_TOTAL = 16 * 1024 * 1024;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -29,10 +31,15 @@ Deno.serve(async (req) => {
   if (podeLer !== true) return resp({ erro: "sem_permissao" }, 403);
   if (typeof b.prompt !== "string" || b.prompt.length > 200_000) return resp({ erro: "Pedido inválido." }, 400);
   const imagens = (b.imagens ?? []).filter((i) => TIPOS.includes(i.tipo) && typeof i.base64 === "string").slice(0, 4);
+  if (imagens.some((i) => i.base64.length > MAX_IMAGEM) || imagens.reduce((s, i) => s + i.base64.length, 0) > MAX_TOTAL) {
+    return resp({ erro: "grande" }, 413);
+  }
 
   const adm = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // Reserva a leitura (o teto vale mesmo com pedidos ao mesmo tempo) e devolve se não der certo.
   const { data: dentro } = await adm.rpc("contar_leitura", { p_teto: TETO });
-  if (dentro !== true) return resp({ erro: "limite" }, 429);
+  if (dentro !== true) { await adm.rpc("devolver_leitura"); return resp({ erro: "limite" }, 429); }
+  let deuCerto = false;
 
   try {
     const claude = new Anthropic({ apiKey: CHAVE });
@@ -50,8 +57,12 @@ Deno.serve(async (req) => {
     const texto = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     const ini = texto.indexOf("{"), fim = texto.lastIndexOf("}");
     if (ini < 0 || fim < ini) return resp({ erro: "sem_json" }, 502);
-    return resp({ resultado: JSON.parse(texto.slice(ini, fim + 1)) });
+    const resultado = JSON.parse(texto.slice(ini, fim + 1));
+    deuCerto = true;
+    return resp({ resultado });
   } catch (_e) {
     return resp({ erro: "falhou" }, 502);
+  } finally {
+    if (!deuCerto) await adm.rpc("devolver_leitura");
   }
 });
