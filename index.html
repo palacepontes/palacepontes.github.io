@@ -817,14 +817,14 @@ function renderLayer(){const L=$('#layer');const d=S.detail;if(!d){L.innerHTML='
   else if(k==='t'){title='Ponto · '+esc(o.funcionario);body=`${(o.arquivos||[]).map(fileCard).join('')}<section class="card">${pontoFormHTML(p,o,ro)}${meta}<div class="row-btns">${canEd?'<button class="btn" data-dsave="1">Salvar alterações</button>':''}<button class="btn ghost" data-ponto-pdf1="1">Imprimir (PDF)</button>${delBtn()}</div></section>`}
   L.innerHTML=`<div class="sheetbg" data-closebg="1"><div class="panel" role="dialog" aria-modal="true" aria-label="Detalhe"><div class="panel-h"><h2>${title}</h2><button class="close" data-closedetail="1" aria-label="Fechar">×</button></div>${body}</div></div>`}
 function openDetail(ref){const [k,id]=[ref.slice(0,1),ref.slice(2)];const src=k==='n'?all():k==='c'?allCompras():k==='p'?S.pags:S.ponto;const o=src.find(x=>x.id===id);if(!o)return toast('Registro não encontrado.');
-  const obj=clone(o);if(k==='t')fillMonthDays(obj);S.detail={kind:k,obj,confirmDel:false};renderLayer()}
+  const obj=clone(o);if(k==='t')fillMonthDays(obj);S.detail={kind:k,obj,confirmDel:false,versao:nuvem.versao({n:'notas',c:'compras',p:'pagamentos',t:'ponto'}[k],obj.id)};renderLayer()}
 async function saveDetail(markOk){const d=S.detail;const o=clone(d.obj);const id=o.id;delete o.id;try{
-  if(d.kind==='n'){o.valor=parseMoney(o.valor);if(!o.valor||!o.data)return toast('Informe valor e data.');if(findDup({...o},id))return toast('Já existe outra nota com este número.');o.semana=semanaDe(o.data);if(markOk)o.status='ok';await db.collection('notas').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}))}
-  else if(d.kind==='c'){o.valor=parseMoney(o.valor);o.itens=(o.itens||[]).map(i=>({...i,total:parseMoney(i.total),vUnit:i.vUnit===''||i.vUnit==null?null:parseMoney(i.vUnit),familia:S.cfg.famDe[i.categoria]||''}));await db.collection('compras').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}))}
-  else if(d.kind==='p'){o.linhas=(o.linhas||[]).map(l=>({...l,valor:parseMoney(l.valor),links:l.links||[]}));o.total=r2(o.linhas.reduce((s,l)=>s+l.valor,0));await db.collection('pagamentos').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}));
+  if(d.kind==='n'){o.valor=parseMoney(o.valor);if(!o.valor||!o.data)return toast('Informe valor e data.');if(findDup({...o},id))return toast('Já existe outra nota com este número.');o.semana=semanaDe(o.data);if(markOk)o.status='ok';await db.collection('notas').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}),{versao:d.versao})}
+  else if(d.kind==='c'){o.valor=parseMoney(o.valor);o.itens=(o.itens||[]).map(i=>({...i,total:parseMoney(i.total),vUnit:i.vUnit===''||i.vUnit==null?null:parseMoney(i.vUnit),familia:S.cfg.famDe[i.categoria]||''}));await db.collection('compras').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}),{versao:d.versao})}
+  else if(d.kind==='p'){o.linhas=(o.linhas||[]).map(l=>({...l,valor:parseMoney(l.valor),links:l.links||[]}));o.total=r2(o.linhas.reduce((s,l)=>s+l.valor,0));await db.collection('pagamentos').doc(id).set(clean({...o,editadoPor:S.me,editadoEm:nowISO()}),{versao:d.versao});
     if(o.caixaId){try{await db.collection('notas').doc(o.caixaId).update({valor:o.total,data:o.data,semana:semanaDe(o.data),contraparte:o.titulo})}catch(e){}}}
   else if(d.kind==='t'){await savePonto({...o},null)}
-  S.detail=null;toast(markOk?'Conferida.':'Alterações salvas.');render()}catch(e){toast('Não foi possível salvar. Tente de novo.')}}
+  S.detail=null;toast(markOk?'Conferida.':'Alterações salvas.');render()}catch(e){if(e&&e.code==='conflito'){S.detail=null;return render()}toast('Não foi possível salvar. Tente de novo.')}}
 async function deleteDetail(){const d=S.detail;const o=d.obj;const col={n:'notas',c:'compras',p:'pagamentos',t:'ponto'}[d.kind];try{await db.collection(col).doc(o.id).delete();
   if(d.kind==='p'&&o.caixaId)await db.collection('notas').doc(o.caixaId).delete();
   const files=(o.arquivos||[]).concat(o.arquivo?[o.arquivo]:[]);const stillUsed=id=>S.notas.concat(S.compras,S.pags).some(x=>x.id!==o.id&&x.arquivo&&x.arquivo.id===id&&!(d.kind==='p'&&x.id===o.caixaId));
@@ -956,7 +956,8 @@ function vRel(){const y=S.relYear,m=S.relMonth;const rows=modelRows(y,[m]).filte
 
 /* ===== Ajustes ===== */
 let cfgDraft=null;
-function vAjustes(){const c=cfgDraft||(cfgDraft=clone(S.cfg));const y=+today.slice(0,4);const ta=(id,k,rows,label,help)=>`<section class="card"><h3 style="font-size:16px">${label}</h3><p class="muted" style="margin:0;font-size:13px">${help}</p><textarea class="inp" id="${id}" rows="${rows}" data-cfg="${k}" aria-label="${label}">${esc((c[k]||[]).join('\n'))}</textarea></section>`;
+let cfgVersao=null;
+function vAjustes(){const c=cfgDraft||(cfgVersao=nuvem.versao('config','geral'),cfgDraft=clone(S.cfg));const y=+today.slice(0,4);const ta=(id,k,rows,label,help)=>`<section class="card"><h3 style="font-size:16px">${label}</h3><p class="muted" style="margin:0;font-size:13px">${help}</p><textarea class="inp" id="${id}" rows="${rows}" data-cfg="${k}" aria-label="${label}">${esc((c[k]||[]).join('\n'))}</textarea></section>`;
   return `<div class="row-btns"><button class="btn ghost" data-go="equipe">Equipe e permissões</button></div>
   <section class="card"><h3 style="font-size:16px">Empresa</h3><p class="muted" style="margin:0;font-size:13px">Nomes e CNPJs da Palace e da Pontes. Com eles o app sabe quando a nota é de faturamento (entrada) ou de compra.</p>
    ${(c.empresa||[]).map((e,i)=>`<div class="grid2"><div class="field"><label for="en${i}">Nome</label><input class="inp" id="en${i}" data-cfg="empresa.${i}.nome" value="${esc(e.nome)}"></div><div class="field"><label for="ec${i}">CNPJ</label><input class="inp" id="ec${i}" data-cfg="empresa.${i}.cnpj" value="${esc(e.cnpj)}" inputmode="numeric"></div></div>`).join('')}
@@ -972,7 +973,7 @@ function vAjustes(){const c=cfgDraft||(cfgDraft=clone(S.cfg));const y=+today.sli
 async function saveCfg(){const c=cfgDraft;const lines=v=>(Array.isArray(v)?v:String(v||'').split('\n')).map(s=>s.trim()).filter(Boolean);
   const out={...S.cfg,empresa:(c.empresa||[]).filter(e=>e.nome||e.cnpj),fontes:lines(c.fontes),unidades:lines(c.unidades).map(s=>s.toUpperCase()),categorias:lines(c.categorias),catCompras:lines(c.catCompras).map(s=>s.toUpperCase()),
     funcionarios:(c.funcionarios||[]).filter(f=>f.nome),saldos:{}};const fd={...S.cfg.famDe};out.catCompras.forEach(k=>{if(!fd[k])fd[k]='DIVERSOS'});out.famDe=fd;
-  for(const [k,v] of Object.entries(c.saldos||{}))if(v!==''&&v!=null)out.saldos[k]=parseMoney(v);try{await db.doc('config/geral').set(out);cfgDraft=null;toast('Ajustes salvos.');go('inicio')}catch(e){toast('Não foi possível salvar os ajustes.')}}
+  for(const [k,v] of Object.entries(c.saldos||{}))if(v!==''&&v!=null)out.saldos[k]=parseMoney(v);try{await db.doc('config/geral').set(out,{versao:cfgVersao});cfgDraft=null;toast('Ajustes salvos.');go('inicio')}catch(e){if(e&&e.code==='conflito'){cfgDraft=null;return render()}toast('Não foi possível salvar os ajustes.')}}
 
 /* ===== Equipe e permissões ===== */
 function vEquipe(){const ms=Object.entries(S.equipe.membros||{});const peds=S.pedidos.filter(p=>!S.equipe.membros[p.id]);

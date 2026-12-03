@@ -34,6 +34,7 @@
     for (let de = 0; ; de += 1000) {
       const { data, error } = await sb.from('docs').select('id,dados,atualizado_em').eq('colecao', c).order('id').range(de, de + 999);
       if (error) throw error;
+      if (!de) for (const k of [...versoes.keys()]) if (k.startsWith(c + '/')) versoes.delete(k);
       for (const r of data) versoes.set(chave(c, r.id), r.atualizado_em);
       out = out.concat(data);
       if (data.length < 1000) break;
@@ -68,12 +69,18 @@
       async get() { return docSnap(id, await lerDoc(col, id)); },
       async set(dados, opt) {
         if (opt && opt.merge && (await mesclar(col, id, dados))) return avisarMudanca(col);
-        const v = versoes.get(chave(col, id));
+        // opt.versao = versão de quando a tela de edição abriu (a releitura da lista não "desarma" a conferência).
+        const v = opt && 'versao' in opt ? opt.versao : versoes.get(chave(col, id));
         let r;
         // Linha lida antes: só grava se continua na mesma versão. Linha nova: só cria se ninguém criou antes.
         if (v) r = await sb.from('docs').update({ dados }).eq('colecao', col).eq('id', id).eq('atualizado_em', v).select('atualizado_em');
         else r = await sb.from('docs').insert({ colecao: col, id, dados }).select('atualizado_em');
         if (r.error && r.error.code !== '23505') throw r.error;
+        if (!r.error && !r.data.length) {
+          // Zero linhas: ou a linha mudou (conflito) ou falta permissão (a versão no banco continua a mesma).
+          const { data: agora } = await sb.from('docs').select('atualizado_em').eq('colecao', col).eq('id', id).maybeSingle();
+          if (!agora || agora.atualizado_em === v) throw { code: 'sem_permissao', message: 'Sem permissão para mudar isto.' };
+        }
         if (r.error || !r.data.length) { aviso(CONFLITO); throw { code: 'conflito', message: CONFLITO }; }
         versoes.set(chave(col, id), r.data[0].atualizado_em);
         avisarMudanca(col);
@@ -86,6 +93,7 @@
       async delete() {
         const { error } = await sb.from('docs').delete().eq('colecao', col).eq('id', id);
         if (error) throw error;
+        versoes.delete(chave(col, id));
         avisarMudanca(col);
       },
       onSnapshot(ok, err) { return ouvir({ doc: true, col, id, ok, err }); },
@@ -226,7 +234,7 @@
     },
   };
   // Para as telas novas (equipe e envio) chamarem direto.
-  window.nuvem = { sb, chamarFuncao, atualizarTudo, linkAssinado, get uid() { return uid; } };
+  window.nuvem = { sb, chamarFuncao, atualizarTudo, linkAssinado, versao: (c, i) => versoes.get(chave(c, i)) || null, get uid() { return uid; } };
 
   /* ===== topo: Atualizar página e Sair ===== */
   function botoesDoTopo() {
