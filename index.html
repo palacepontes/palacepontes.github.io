@@ -559,7 +559,7 @@ function newQ(file,kind){return {key:++qseq,file,kind:kind||'compra',stage:'lend
   n:{tipo:'saida',numero:'',serie:'',data:today,valor:'',categoria:'',fonte:'',contraparte:'',contraparteDoc:'',descricao:'',formaPagamento:'',vencimento:'',itens:[],status:'ok'},
   c:{fornecedor:'',cnpj:'',numero:'',serie:'',chave:'',data:today,valor:'',unidade:'',vencimento:'',formaPagamento:'',itens:[],pagoAgora:false},
   pg:{titulo:'',data:today,linhas:[]},pt:{funcionario:'',mes:today.slice(0,7),dias:[]}}}
-function addFiles(files,kindHint){if(!can('ler')&&!(kindHint==='ponto'&&can('ponto'))){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);S.queue.unshift(q);readFile(q)}go('enviar')}
+function addFiles(files,kindHint){if(!can('ler')&&!(kindHint==='ponto'&&can('ponto'))){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);if(q.kind==='ponto'){q.pt.mes=S.pontoMes;fillMonthDays(q.pt)}S.queue.unshift(q);readFile(q)}go('enviar')}
 $('#fileCam').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
 $('#filePick').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
 async function lerEnvio(id){const e=S.envios.find(x=>x.id===id);if(!e)return;try{const r=await fetch('/_blob/'+e.arquivo.id);if(!r.ok)throw 0;const b=await r.blob();
