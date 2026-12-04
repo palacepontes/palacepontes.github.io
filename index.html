@@ -307,7 +307,7 @@ const PAPEIS={envio:{nome:'Só envia arquivos',p:{enviar:1}},
   lanca:{nome:'Lança e confere',p:{enviar:1,ler:1,verLanc:1,verValores:1,editar:1,verPonto:1}},
   gestor:{nome:'Gestor (vê relatórios)',p:{enviar:1,ler:1,verLanc:1,verValores:1,editar:1,verPonto:1,verRel:1,excluir:1}},
   admin:{nome:'Administrador',p:{enviar:1,ler:1,verLanc:1,verValores:1,editar:1,verPonto:1,verRel:1,excluir:1,admin:1}}};
-const PERM_NOMES={enviar:'Enviar arquivos',ler:'Ler notas e lançar',verLanc:'Ver lançamentos',verValores:'Ver valores',editar:'Editar',verPonto:'Ver ponto',verRel:'Ver relatórios e saldo',excluir:'Excluir',admin:'Administrar equipe e ajustes'};
+const PERM_NOMES={enviar:'Enviar arquivos',ponto:'Lançar cartão de ponto (sem valores)',ler:'Ler notas e lançar',verLanc:'Ver lançamentos',verValores:'Ver valores',editar:'Editar',verPonto:'Ver ponto',verRel:'Ver relatórios e saldo',excluir:'Excluir',admin:'Administrar equipe e ajustes'};
 
 /* ===== estado ===== */
 const S={notas:[],compras:[],pags:[],ponto:[],envios:[],pedidos:[],hist:[],histAnos:{},comprasHist:[],cfg:clone(DEF_CFG),equipe:{membros:{}},
@@ -350,7 +350,9 @@ async function boot(){loadHist();
   if(!db){S.dbErr='Entre de novo para usar o app.';return render()}
   const timer=setTimeout(()=>{S.stale=true;render()},10000);
   const sub=(path,key,map)=>db.collection(path).onSnapshot(s=>{S[key]=s.docs.map(d=>({id:d.id,...d.data()}));if(map)map();render()},e=>{if(e.code==='revoked')S.dbErr='Seu acesso a este app mudou. Recarregue a página.';render()});
-  db.doc('config/geral').onSnapshot(s=>{S.cfg={...clone(DEF_CFG),...(s.exists?s.data():{})};render()},()=>{});
+  db.doc('config/geral').onSnapshot(s=>{S.cfg={...clone(DEF_CFG),...(s.exists?s.data():{})};render();
+    // Sem acesso à config (quem só lança ponto): só nome e jornada dos funcionários, pelo servidor.
+    if(!s.exists&&window.nuvem)nuvem.sb.rpc('funcionarios_ponto').then(r=>{if(Array.isArray(r.data)&&r.data.length){S.cfg.funcionarios=r.data;render()}}).catch(()=>{})},()=>{});
   db.doc('config/equipe').onSnapshot(s=>{S.equipe=s.exists?s.data():{membros:{}};if(!S.equipe.membros)S.equipe.membros={};S.ready=true;render()},()=>{});
   db.collection('notas').onSnapshot(snap=>{S.notas=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache){clearTimeout(timer);S.stale=false}resolveNames();render()},
     e=>{clearTimeout(timer);S.dbErr=e.code==='revoked'?'Seu acesso a este app mudou. Recarregue a página.':'Não foi possível ler os lançamentos agora. Recarregue a página em instantes.';render()});
@@ -364,11 +366,11 @@ const nomeDe=id=>(S.equipe.membros[id]&&S.equipe.membros[id].nome)||S.names[id]|
 const TABS=[['inicio','Início','<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',()=>can('verLanc')],
   ['buscar','Buscar','<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',()=>can('verLanc')],
   ['enviar','Enviar','<path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',()=>can('enviar')],
-  ['ponto','Ponto','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',()=>can('verPonto')],
+  ['ponto','Ponto','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',()=>can('verPonto')||can('ponto')],
   ['rel','Relatórios','<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',()=>can('verRel')]];
 function homeView(){if(location.hash==='#envio'&&can('enviar'))return can('ler')?'enviar':'envio';if(can('verLanc'))return 'inicio';if(can('enviar'))return 'envio';return 'pendente'}
 const VIEWS={inicio:vInicio,buscar:vBuscar,enviar:vEnviar,envio:vEnvio,ponto:vPonto,rel:vRel,ajustes:vAjustes,equipe:vEquipe,pendente:vPendente};
-function allowed(v){return ({inicio:'verLanc',buscar:'verLanc',enviar:'ler',envio:'enviar',ponto:'verPonto',rel:'verRel',ajustes:'admin',equipe:'admin'})[v]}
+function allowed(v){if((v==='ponto'||v==='enviar')&&can('ponto'))return null;return ({inicio:'verLanc',buscar:'verLanc',enviar:'ler',envio:'enviar',ponto:'verPonto',rel:'verRel',ajustes:'admin',equipe:'admin'})[v]}
 function go(v){S.view=v;S.printLink=null;render();window.scrollTo(0,0)}
 function render(){
   const ready=!db||S.ready;let v=S.view;if(!v||!ready||v==='pendente'||(allowed(v)&&!can(allowed(v))))v=ready?homeView():null;if(S.view!==v&&ready)S.view=v;
@@ -545,6 +547,8 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('button[d
 /* ===== Enviar e ler (quem lança) ===== */
 const KINDS=[['compra','Nota de compra'],['faturamento','Faturamento / entrada'],['pagamento','Relatório de pagamento'],['despesa','Outra despesa'],['ponto','Cartão de ponto']];
 function vEnviar(){if(!writable())return `<section class="card"><div class="empty">Seu acesso não permite lançar.</div></section>`;
+  // Quem só lança ponto vê só os cartões de ponto da fila (sem notas, valores nem outros tipos).
+  if(!can('ler'))return `<section class="card"><h2 style="margin:0 0 4px">Cartão de ponto</h2><p class="muted" style="margin:0">Confira os horários com a foto e toque em <b>Salvar cartão de ponto</b>.</p></section>${S.queue.filter(q=>q.kind==='ponto').map(qHTML).join('')||'<section class="card"><div class="empty">Nada para lançar agora. Volte em Ponto para enviar um cartão.</div></section>'}`;
   const inbox=S.envios.filter(esperandoLeitura).sort((x,z)=>(x.criadoEm||'').localeCompare(z.criadoEm||''));
   return `<section class="drop" id="drop"><h2>Enviar e lançar</h2><p>Nota de compra, faturamento, relatório de pagamento semanal ou cartão de ponto. Foto, PDF ou XML. ${sample?'O app lê e você confere antes de lançar.':'A leitura automática não está disponível aqui: preencha à mão.'}</p>
    <div class="row-btns" style="justify-content:center"><button class="btn" data-cam="1">Tirar foto</button><button class="btn ghost" data-pick="1">Escolher arquivos</button><button class="btn ghost" data-manual="1">Lançar sem arquivo</button></div></section>
@@ -555,7 +559,7 @@ function newQ(file,kind){return {key:++qseq,file,kind:kind||'compra',stage:'lend
   n:{tipo:'saida',numero:'',serie:'',data:today,valor:'',categoria:'',fonte:'',contraparte:'',contraparteDoc:'',descricao:'',formaPagamento:'',vencimento:'',itens:[],status:'ok'},
   c:{fornecedor:'',cnpj:'',numero:'',serie:'',chave:'',data:today,valor:'',unidade:'',vencimento:'',formaPagamento:'',itens:[],pagoAgora:false},
   pg:{titulo:'',data:today,linhas:[]},pt:{funcionario:'',mes:today.slice(0,7),dias:[]}}}
-function addFiles(files,kindHint){if(!can('ler')){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);S.queue.unshift(q);readFile(q)}go('enviar')}
+function addFiles(files,kindHint){if(!can('ler')&&!(kindHint==='ponto'&&can('ponto'))){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);S.queue.unshift(q);readFile(q)}go('enviar')}
 $('#fileCam').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
 $('#filePick').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
 async function lerEnvio(id){const e=S.envios.find(x=>x.id===id);if(!e)return;try{const r=await fetch('/_blob/'+e.arquivo.id);if(!r.ok)throw 0;const b=await r.blob();
@@ -569,7 +573,7 @@ function qHTML(q){const p='q'+q.key;
   if(q.stage==='salvando')return `<div class="qcard">${head}<div class="loading" style="padding:4px 0"><span class="spin"></span>Guardando…</div></div>`;
   const body=q.kind==='compra'?compraFormHTML(p,q.c,{ai:q.ai,isNew:true}):q.kind==='pagamento'?pagFormHTML(p,q.pg):q.kind==='ponto'?pontoFormHTML(p,q.pt):formHTML(p,q.n,{ai:q.ai});
   return `<div class="qcard" id="${p}">${head}
-   <div class="kindsel" role="group" aria-label="Tipo de documento">${KINDS.map(([k,l])=>`<button class="chip" data-qkind="${q.key}" data-kind="${k}" aria-pressed="${q.kind===k}">${l}</button>`).join('')}</div>
+   ${can('ler')?`<div class="kindsel" role="group" aria-label="Tipo de documento">${KINDS.map(([k,l])=>`<button class="chip" data-qkind="${q.key}" data-kind="${k}" aria-pressed="${q.kind===k}">${l}</button>`).join('')}</div>`:''}
    ${q.err?`<div class="warnbox">${esc(q.err)}</div>`:''}${q.kind==='compra'||q.kind==='faturamento'||q.kind==='despesa'?warnHTML(qObj(q),q.raw):''}<div id="${p}-dup">${dupFor(q)}</div>
    ${body}
    <div class="row-btns"><button class="btn" data-qsave="${q.key}">${q.kind==='ponto'?'Salvar cartão de ponto':q.kind==='pagamento'?'Lançar relatório no caixa':'Confirmar lançamento'}</button><button class="btn ghost" data-qdrop="${q.key}">Descartar</button></div></div>`}
@@ -789,7 +793,7 @@ async function savePonto(pt,arq){const id='t'+hid(norm(pt.funcionario)+'|'+pt.me
 function vPonto(){const ym=S.pontoMes;const [y,m]=ym.split('-').map(Number);const docs=S.ponto.filter(p=>p.mes===ym).sort((a,b)=>a.funcionario.localeCompare(b.funcionario,'pt-BR'));
   const semCartao=(S.cfg.funcionarios||[]).filter(f=>!docs.some(d=>norm(d.funcionario)===norm(f.nome)));
   return `<div class="monthnav"><button data-pmonth="-1" aria-label="Mês anterior">‹</button><h2>Ponto · ${mesNome(m)} ${y}</h2><button data-pmonth="1" aria-label="Próximo mês">›</button></div>
-  ${can('ler')&&writable()?`<div class="row-btns"><button class="btn" data-ponto-up="1">Enviar cartão de ponto</button><button class="btn ghost" data-ponto-manual="1">Preencher à mão</button>${docs.length?'<button class="btn ghost" data-ponto-xlsx="1">Baixar mês (.xlsx)</button><button class="btn ghost" data-ponto-pdf="1">Imprimir mês (PDF)</button>':''}</div>`:''}
+  ${(can('ler')||can('ponto'))&&writable()?`<div class="row-btns"><button class="btn" data-ponto-up="1">Enviar cartão de ponto</button><button class="btn ghost" data-ponto-manual="1">Preencher à mão</button>${docs.length?'<button class="btn ghost" data-ponto-xlsx="1">Baixar mês (.xlsx)</button><button class="btn ghost" data-ponto-pdf="1">Imprimir mês (PDF)</button>':''}</div>`:''}
   ${S.printLink?printLinkHTML():''}
   <section class="card" style="padding:6px 12px">${docs.length?`<div class="tblwrap" style="border:0"><table class="t"><tr><th>Funcionário</th><th style="text-align:right">Dias</th><th style="text-align:right">Trabalhadas</th><th style="text-align:right">Extras</th><th style="text-align:right">Devendo</th><th style="text-align:right">Faltas</th><th style="text-align:right">Atrasos</th></tr>
    ${docs.map(d=>{const t=pontoTotais(d);return `<tr data-open="t:${esc(d.id)}" style="cursor:pointer"><td><b>${esc(d.funcionario)}</b></td><td class="n">${t.dias}</td><td class="n">${hm(t.w)}</td><td class="n in">${hm(t.extra)}</td><td class="n out">${hm(t.deve)}</td><td class="n">${t.faltas}</td><td class="n">${t.atrasos}</td></tr>`}).join('')}</table></div>`:
@@ -797,7 +801,7 @@ function vPonto(){const ym=S.pontoMes;const [y,m]=ym.split('-').map(Number);cons
   ${semCartao.length?`<p class="muted" style="margin:0;font-size:13px">Sem cartão neste mês: ${semCartao.map(f=>esc(f.nome)).join(', ')}.</p>`:''}`}
 
 /* ===== detalhe ===== */
-function renderLayer(){const L=$('#layer');const d=S.detail;if(!d){L.innerHTML='';return}const k=d.kind,o=d.obj,p='d';const canEd=can('editar')&&writable()&&!o.hist;const ro={readonly:!canEd};
+function renderLayer(){const L=$('#layer');const d=S.detail;if(!d){L.innerHTML='';return}const k=d.kind,o=d.obj,p='d';const canEd=(can('editar')||(k==='t'&&can('ponto')))&&writable()&&!o.hist;const ro={readonly:!canEd};
   const fileCard=a=>a?`<section class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b style="overflow-wrap:anywhere">${esc(a.nome)}</b><span class="row-btns"><a class="btn ghost sm" href="/_blob/${esc(a.id)}" target="_blank" rel="noopener">Abrir</a><button class="btn sm" data-dl="${esc(a.id)}" data-dlname="${esc(a.nome)}" data-dltype="${esc(a.tipo)}">Baixar</button></span></div>${/^image\//.test(a.tipo)?`<div class="preview"><img src="/_blob/${esc(a.id)}" alt="Arquivo ${esc(a.nome)}"></div>`:''}</section>`:'';
   const delBtn=()=>can('excluir')&&writable()&&!o.hist?(d.confirmDel?`<span class="dup" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Excluir? Não dá para desfazer. <button class="btn danger sm" data-ddel="2">Excluir</button><button class="btn ghost sm" data-ddel="0">Cancelar</button></span>`:'<button class="btn ghost" data-ddel="1">Excluir</button>'):'';
   const meta=`<p class="muted" style="margin:0;font-size:12px">${o.criadoPor?'Lançada por '+esc(nomeDe(o.criadoPor))+' ':''}${o.criadoEm?'em '+fmtD(o.criadoEm.slice(0,10))+' às '+o.criadoEm.slice(11,16):''}${o.editadoEm?' · editada em '+fmtD(o.editadoEm.slice(0,10)):''}</p>`;
