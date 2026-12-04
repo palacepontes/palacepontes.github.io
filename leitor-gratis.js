@@ -75,6 +75,25 @@
     const vt = /VALOR\s*TOTAL\s*DA\s*NOTA[^\d]{0,60}?([\d.]{1,12},\d{2})/i.exec(t) || /VALOR\s*A\s*PAGAR[^\d]{0,30}?([\d.]{1,12},\d{2})/i.exec(t)
       || /V\.?\s*TOTAL\s*(?:DA\s*)?(?:NF|NOTA)[^\d]{0,40}?([\d.]{1,12},\d{2})/i.exec(t);
     if (vt) r.valorTotal = dinheiro(vt[1]);
+    if (r.valorTotal == null) {
+      // DANFE em foto: o rótulo "V. TOTAL DA NOTA" fica numa linha e os valores na linha de baixo; o total é o último da linha.
+      const ls = String(texto || '').split(/\n/);
+      for (let i = 0; i < ls.length && r.valorTotal == null; i++) {
+        if (!/TOTAL\s*DA\s*N/i.test(ls[i])) continue;
+        for (const l of ls.slice(i + 1, i + 3)) {
+          // OCR troca dígito por letra colada no número (T44,25 = 744,25): corrige as trocas comuns e avisa.
+          const tokens = l.match(/[A-Za-z|]{0,2}\d{1,3}(?:\.\d{3})*,\d{2}/g);
+          if (!tokens) continue;
+          const ult = tokens[tokens.length - 1];
+          const troca = { T: '7', t: '7', I: '1', l: '1', '|': '1', O: '0', o: '0', S: '5', s: '5', Z: '2', B: '8', G: '6' };
+          const letras = (/^[A-Za-z|]+/.exec(ult) || [''])[0];
+          const num = letras.split('').map((c) => troca[c] || '').join('') + ult.slice(letras.length);
+          r.valorTotal = dinheiro(num);
+          if (letras) r.avisos.push('Valor lido de foto pouco nítida: confira com a nota.');
+          break;
+        }
+      }
+    }
     const de = /EMISS[ÃA]O[^\d]{0,40}?(\d{2}\/\d{2}\/\d{4})/i.exec(t) || /(\d{2}\/\d{2}\/\d{4})/.exec(t);
     if (de) r.dataEmissao = dataISO(de[1]);
     if (!r.numero) { const n = /N[º°o.]?\s*[:.]?\s*(\d{3}\.\d{3}\.\d{3}|\d{1,9})\b/i.exec(t); if (n) r.numero = String(Number(dig(n[1]))); }
@@ -93,7 +112,8 @@
     const dias = [];
     const nomeM = /(?:NOME|FUNCION[ÁA]RIO|EMPREGADO)\s*[:\-]?\s*([A-ZÀ-Ú][A-Za-zÀ-ú ]{4,60})/.exec(texto || '');
     const mesM = /\b(0?[1-9]|1[0-2])\/(20\d{2})\b/.exec(texto || '');
-    const mes = mesM ? `${mesM[2]}-${String(mesM[1]).padStart(2, '0')}` : mesPadrao;
+    const per = /PER[ÍI]ODO\s*:?\s*\d{2}\/(\d{2})\/(\d{4})/i.exec(texto || '');
+    const mes = per ? `${per[2]}-${per[1]}` : mesM ? `${mesM[2]}-${String(mesM[1]).padStart(2, '0')}` : mesPadrao;
     for (const l of linhas) {
       const m = /^\s*(\d{1,2})\b(.*)$/.exec(l);
       if (!m) continue;
@@ -104,8 +124,8 @@
       const [entrada = '', saidaAlmoco = '', voltaAlmoco = '', saida = ''] = hs.length === 2 ? [hs[0], '', '', hs[1]] : hs;
       dias.push({ data: d, entrada, saidaAlmoco, voltaAlmoco, saida, obs: '' });
     }
-    if (!dias.length) return null;
-    return { tipoDocumento: 'cartao_ponto', ponto: { funcionario: nomeM ? nomeM[1].trim() : '', mes, dias }, avisos: ['Lido sem IA: confira os horários com a foto.'] };
+    if (!dias.length && !per) return null;
+    return { tipoDocumento: 'cartao_ponto', ponto: { funcionario: nomeM ? nomeM[1].trim() : '', mes, dias }, avisos: [dias.length ? 'Lido sem IA: confira os horários com a foto.' : 'Mês lido; os horários deste cartão não deu para ler, digite olhando a foto.'] };
   }
 
   /** file: arquivo enviado; texto: texto do PDF (se houver); imagens: páginas do PDF já em imagem; tipo: o que disseram que é. */
