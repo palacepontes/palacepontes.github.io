@@ -555,22 +555,24 @@ function vEnviar(){if(!writable())return `<section class="card"><div class="empt
   ${inbox.length?`<section class="card"><h3 style="font-size:15px">Enviados pela equipe (${inbox.length})</h3><div class="list">${inbox.map(e=>`<div class="item" style="cursor:default"><span class="ico s">↑</span><span style="min-width:0;display:flex;flex-direction:column"><span class="t">${esc(e.arquivo&&e.arquivo.nome)}</span><span class="s">${esc(nomeDe(e.criadoPor))} · ${fmtD((e.criadoEm||'').slice(0,10))} ${(e.criadoEm||'').slice(11,16)} · ${esc((KINDS.find(k=>k[0]===e.tipo)||['','tipo não informado'])[1])}${e.obs?' · '+esc(e.obs):''}</span></span><span class="r row-btns"><a class="btn ghost sm" href="/_blob/${esc(e.arquivo&&e.arquivo.id)}" target="_blank" rel="noopener">Ver</a><button class="btn sm" data-lerenvio="${esc(e.id)}">Ler e lançar</button></span></div>`).join('')}</div></section>`:''}
   ${S.queue.map(qHTML).join('')}`}
 let qseq=0;
-function newQ(file,kind){return {key:++qseq,file,kind:kind||'compra',stage:'lendo',raw:null,ai:new Set(),msg:'Lendo o arquivo…',ctl:new AbortController(),
+function newQ(file,kind){const q=newQ0(file,kind);if(q.kind==='ponto'){q.pt.mes=S.pontoMes;fillMonthDays(q.pt)}return q}
+function newQ0(file,kind){return {key:++qseq,file,kind:kind||'compra',stage:'lendo',raw:null,ai:new Set(),msg:'Lendo o arquivo…',ctl:new AbortController(),
   n:{tipo:'saida',numero:'',serie:'',data:today,valor:'',categoria:'',fonte:'',contraparte:'',contraparteDoc:'',descricao:'',formaPagamento:'',vencimento:'',itens:[],status:'ok'},
   c:{fornecedor:'',cnpj:'',numero:'',serie:'',chave:'',data:today,valor:'',unidade:'',vencimento:'',formaPagamento:'',itens:[],pagoAgora:false},
   pg:{titulo:'',data:today,linhas:[]},pt:{funcionario:'',mes:today.slice(0,7),dias:[]}}}
-function addFiles(files,kindHint){if(!can('ler')&&!(kindHint==='ponto'&&can('ponto'))){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);if(q.kind==='ponto'){q.pt.mes=S.pontoMes;fillMonthDays(q.pt)}S.queue.unshift(q);readFile(q)}go('enviar')}
+function addFiles(files,kindHint){if(!can('ler')&&!(kindHint==='ponto'&&can('ponto'))){return enviarArquivos(files)}for(const file of files){const q=newQ(file,kindHint);S.queue.unshift(q);readFile(q)}go('enviar')}
 $('#fileCam').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
 $('#filePick').onchange=e=>{if(e.target.files.length)addFiles([...e.target.files],S.kindHint);S.kindHint=null;e.target.value=''};
-async function lerEnvio(id){const e=S.envios.find(x=>x.id===id);if(!e)return;try{const r=await fetch('/_blob/'+e.arquivo.id);if(!r.ok)throw 0;const b=await r.blob();
-  const f=new File([b],e.arquivo.nome,{type:e.arquivo.tipo==='text/plain'&&/\.xml$/i.test(e.arquivo.nome)?'text/xml':e.arquivo.tipo});const q=newQ(f,e.tipo!=='auto'?e.tipo:null);q.assetRef=e.arquivo;q.envioId=e.id;q.hint=e.tipo;q.obs=e.obs;S.queue.unshift(q);readFile(q);render()}
+async function lerEnvio(id){const e=S.envios.find(x=>x.id===id);if(!e)return;const ja=S.queue.find(x=>x.envioId===id);if(ja){const el=document.getElementById('q'+ja.key);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});return}toast('Abrindo o arquivo…');try{const r=await fetch('/_blob/'+e.arquivo.id);if(!r.ok)throw 0;const b=await r.blob();
+  const f=new File([b],e.arquivo.nome,{type:e.arquivo.tipo==='text/plain'&&/\.xml$/i.test(e.arquivo.nome)?'text/xml':e.arquivo.tipo});const q=newQ(f,e.tipo!=='auto'?e.tipo:null);q.assetRef=e.arquivo;q.envioId=e.id;q.hint=e.tipo;q.obs=e.obs;S.queue.unshift(q);readFile(q);render();
+  requestAnimationFrame(()=>{const el=document.getElementById('q'+q.key);if(el)el.scrollIntoView({behavior:'smooth',block:'start'})})}
   catch(err){toast('Não foi possível abrir o arquivo enviado.')}}
 
 function qObj(q){return q.kind==='compra'?q.c:q.kind==='pagamento'?q.pg:q.kind==='ponto'?q.pt:q.n}
 function qHTML(q){const p='q'+q.key;
   const head=`<div class="qhead"><span class="fn">${q.file?esc(q.file.name):'Lançamento sem arquivo'}${q.envioId?' <span class="tag">enviado pela equipe</span>':''}</span><span class="muted" style="font-size:12px">${q.file?Math.ceil(q.file.size/1024)+' KB':''}</span></div>`;
-  if(q.stage==='lendo')return `<div class="qcard">${head}<div class="loading" style="padding:4px 0"><span class="spin"></span>${esc(q.msg)}</div><div class="row-btns"><button class="btn ghost sm" data-qcancel="${q.key}">Parar e preencher à mão</button></div></div>`;
-  if(q.stage==='salvando')return `<div class="qcard">${head}<div class="loading" style="padding:4px 0"><span class="spin"></span>Guardando…</div></div>`;
+  if(q.stage==='lendo')return `<div class="qcard" id="${p}">${head}<div class="loading" style="padding:4px 0"><span class="spin"></span>${esc(q.msg)}</div><div class="row-btns"><button class="btn ghost sm" data-qcancel="${q.key}">Parar e preencher à mão</button></div></div>`;
+  if(q.stage==='salvando')return `<div class="qcard" id="${p}">${head}<div class="loading" style="padding:4px 0"><span class="spin"></span>Guardando…</div></div>`;
   const body=q.kind==='compra'?compraFormHTML(p,q.c,{ai:q.ai,isNew:true}):q.kind==='pagamento'?pagFormHTML(p,q.pg):q.kind==='ponto'?pontoFormHTML(p,q.pt):formHTML(p,q.n,{ai:q.ai});
   return `<div class="qcard" id="${p}">${head}
    ${can('ler')?`<div class="kindsel" role="group" aria-label="Tipo de documento">${KINDS.map(([k,l])=>`<button class="chip" data-qkind="${q.key}" data-kind="${k}" aria-pressed="${q.kind===k}">${l}</button>`).join('')}</div>`:''}
