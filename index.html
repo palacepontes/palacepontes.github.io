@@ -256,6 +256,7 @@ nav.tabs button[aria-current="page"]{background:var(--surface-2);color:var(--acc
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="nuvem.js"></script>
+<script src="leitor-gratis.js"></script>
 <script>
 "use strict";
 const APP_URL=location.origin+location.pathname;
@@ -675,7 +676,13 @@ function companyTxt(){const c=S.cfg.empresa||[];return c.length?c.map(x=>`${x.no
 function isCompany(nome,doc){const d=dig(doc);return (S.cfg.empresa||[]).some(c=>(d&&dig(c.cnpj)&&d===dig(c.cnpj))||(c.nome&&nome&&norm(nome).includes(norm(c.nome))))}
 async function readFile(q){const f=q.file;const name=(f.name||'').toLowerCase();
   try{if(name.endsWith('.xml')||/xml/.test(f.type)){applyResult(q,parseNFeXML(await f.text()),'xml');q.stage='pronto';return render()}
-    if(!sample){q.stage='pronto';q.err='Leitura automática indisponível aqui. Preencha os campos.';return render()}
+    if(!sample){if(!window.leitorGratis){q.stage='pronto';q.err='Leitura automática indisponível aqui. Preencha os campos.';return render()}
+      // Leitura grátis no aparelho (leitor-gratis.js): código de barras, texto do PDF/foto e CNPJ público.
+      let tx='',im=[];if(name.endsWith('.pdf')||f.type==='application/pdf'){q.msg='Abrindo o PDF…';render();const pr=await pdfToInputs(f);tx=pr.text;im=pr.images}
+      q.msg='Lendo de graça no aparelho…';render();
+      const rg=await window.leitorGratis(f,tx,im,q.kind==='ponto'||q.hint==='ponto'?'ponto':q.hint,{mes:S.pontoMes,aviso:m=>{if(q.stage==='lendo'){q.msg=m;render()}}});
+      if(q.stage!=='lendo')return;q.stage='pronto';
+      if(rg){applyResult(q,rg,'leitura');q.err='Lido sem IA: confira tudo com o arquivo antes de salvar.'}else q.err='Não deu para ler este arquivo. Preencha os campos.';return render()}
     let text='',images=[];if(name.endsWith('.pdf')||f.type==='application/pdf'){q.msg='Abrindo o PDF…';render();const r=await pdfToInputs(f);text=r.text;images=r.images}else images=[await prepImage(f)];
     if(images.length&&!imgLimits){images=[];if(!text){q.stage='pronto';q.err='Este app não pode enviar imagens para leitura aqui. Preencha os campos.';return render()}}
     if(imgLimits)images=images.slice(0,imgLimits.maxCount||1);
