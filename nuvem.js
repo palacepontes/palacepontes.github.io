@@ -236,6 +236,21 @@
   // Para as telas novas (equipe e envio) chamarem direto.
   window.nuvem = { sb, chamarFuncao, atualizarTudo, linkAssinado, versao: (c, i) => versoes.get(chave(c, i)) || null, get uid() { return uid; } };
 
+  /* ===== versão nova do app ===== */
+  // O celular guarda a página por até 10 min (GitHub Pages): ao abrir e no "Atualizar página", confere se saiu versão nova e recarrega.
+  async function versaoNova() {
+    try {
+      const t = await (await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })).text();
+      const m = /window\.VERSAO_APP='([^']+)'/.exec(t);
+      return m && window.VERSAO_APP && m[1] !== window.VERSAO_APP ? m[1] : null;
+    } catch (_) { return null; }
+  }
+  const recarregarNova = (v) => {
+    try { if (sessionStorage.getItem('recarregou') === v) return; sessionStorage.setItem('recarregou', v); } catch (_) {} // nunca entra em repetição
+    location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash);
+  };
+  versaoNova().then((v) => { if (v) recarregarNova(v); });
+
   /* ===== topo: Atualizar página e Sair ===== */
   function botoesDoTopo() {
     const topo = document.querySelector('.top-in');
@@ -249,7 +264,7 @@
       const b = e.currentTarget;
       b.disabled = true;
       b.textContent = 'Atualizando…';
-      try { await atualizarTudo(); aviso('Página atualizada.'); } finally { b.disabled = false; b.textContent = 'Atualizar página'; }
+      try { const v = await versaoNova(); if (v) { try { sessionStorage.removeItem('recarregou'); } catch (_) {} return recarregarNova(v); } await atualizarTudo(); aviso('Página atualizada.'); } finally { b.disabled = false; b.textContent = 'Atualizar página'; }
     };
     document.getElementById('btnSair').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
   }
