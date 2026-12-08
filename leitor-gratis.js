@@ -72,13 +72,14 @@
     const chave = chaveExtra && chaveValida(chaveExtra) ? chaveExtra : acharChave(t);
     const r = { tipoDocumento: 'nota_fiscal', documento: 'NF-e', numero: '', serie: '', chave, dataEmissao: '', valorTotal: null, emitente: {}, destinatario: {}, itens: [], avisos: [] };
     if (chave) { const c = deChave(chave); r.numero = c.numero; r.serie = c.serie; r.emitente.cnpj = c.cnpj; r.documento = c.modelo === '65' ? 'NFC-e' : 'NF-e'; }
-    const vt = /VALOR\s*TOTAL\s*DA\s*NOTA[^\d]{0,60}?([\d.]{1,12},\d{2})/i.exec(t) || /VALOR\s*A\s*PAGAR[^\d]{0,30}?([\d.]{1,12},\d{2})/i.exec(t)
-      || /V\.?\s*TOTAL\s*(?:DA\s*)?(?:NF|NOTA)[^\d]{0,40}?([\d.]{1,12},\d{2})/i.exec(t);
+    // Só número na MESMA linha do rótulo: no DANFE a linha de baixo começa pelo frete, e o total é o último dela (bloco abaixo).
+    const vt = /VALOR\s*TOTAL\s*DA\s*NOTA[^\d\n]{0,60}?([\d.]{1,12},\d{2})/i.exec(t) || /VALOR\s*A\s*PAGAR[^\d\n]{0,30}?([\d.]{1,12},\d{2})/i.exec(t)
+      || /V\.?\s*TOTAL\s*(?:DA\s*)?(?:NF|NOTA)[^\d\n]{0,40}?([\d.]{1,12},\d{2})/i.exec(t);
     if (vt) r.valorTotal = dinheiro(vt[1]);
-    if (r.valorTotal == null) {
+    if (!r.valorTotal) {
       // DANFE em foto: o rótulo "V. TOTAL DA NOTA" fica numa linha e os valores na linha de baixo; o total é o último da linha.
       const ls = String(texto || '').split(/\n/);
-      for (let i = 0; i < ls.length && r.valorTotal == null; i++) {
+      for (let i = 0; i < ls.length && !r.valorTotal; i++) {
         if (!/TOTAL\s*DA\s*N/i.test(ls[i])) continue;
         for (const l of ls.slice(i + 1, i + 3)) {
           // OCR troca dígito por letra colada no número (T44,25 = 744,25): corrige as trocas comuns e avisa.

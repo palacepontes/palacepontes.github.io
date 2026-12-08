@@ -235,7 +235,7 @@
   const resp = (k) => { const [id, i] = k.split('|'); return [id, S.confResp[id] && S.confResp[id][+i]]; };
   document.addEventListener('input', (e) => {
     const d = e.target.dataset;
-    if (d.crec) { const [, r] = resp(d.crec); if (r) r.recebido = e.target.value.trim() === '' ? null : Number(e.target.value.replace(/\./g, '').replace(',', '.')) || 0; }
+    if (d.crec) { const [, r] = resp(d.crec); if (r) { const v = e.target.value.trim(); r.recebido = v === '' ? null : Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v) || 0; } }
     if (d.cobs) { const [, r] = resp(d.cobs); if (r) r.obs = e.target.value; }
     if (d.precoq) { S.precoQ = e.target.value; clearTimeout(window.__pq); window.__pq = setTimeout(render, 250); }
   });
@@ -261,8 +261,9 @@
         const id = d.caprova || d.csem; const cf = S.confs.find((x) => x.id === id); if (!cf) return;
         if (d.csem && !confirm('Aprovar esta nota sem a conferência do material?')) return;
         b.disabled = true;
-        await db.collection('conferencias').doc(id).update({ ...(d.csem ? { status: 'dispensada' } : {}), aprovacao: 'aprovada', aprovadoPor: S.me, aprovadoEm: nowISO() });
-        if (cf.compraId) await db.collection('compras').doc(cf.compraId).update({ aprovacao: 'aprovada', ...(d.csem ? { conferencia: 'dispensada' } : {}) });
+        const { error } = await nuvem.sb.rpc('decidir_conferencia', { p_id: id, p_decisao: d.csem ? 'aprovar_sem_conferir' : 'aprovar', p_motivo: null });
+        if (error) { b.disabled = false; toast(error.code === '22023' ? error.message : 'Não foi possível aprovar agora. Tente de novo.'); return nuvem.atualizarTudo(); }
+        nuvem.atualizarTudo();
         return toast('Nota aprovada. Ela entra nas contas a pagar.');
       }
       if (d.cvoltar) {
@@ -277,8 +278,10 @@
       if (d.crecusa) {
         const cf = S.confs.find((x) => x.id === d.crecusa); if (!cf) return;
         const motivo = prompt('Por que recusar? (ex.: material errado, devolver)'); if (motivo === null) return;
-        await db.collection('conferencias').doc(cf.id).update({ aprovacao: 'recusada', motivo: motivo.trim().slice(0, 300), aprovadoPor: S.me, aprovadoEm: nowISO() });
-        if (cf.compraId) await db.collection('compras').doc(cf.compraId).update({ aprovacao: 'recusada', motivoRecusa: motivo.trim().slice(0, 300) });
+        b.disabled = true;
+        const { error } = await nuvem.sb.rpc('decidir_conferencia', { p_id: cf.id, p_decisao: 'recusar', p_motivo: motivo.trim().slice(0, 300) });
+        if (error) { b.disabled = false; toast(error.code === '22023' ? error.message : 'Não foi possível recusar agora. Tente de novo.'); return nuvem.atualizarTudo(); }
+        nuvem.atualizarTudo();
         return toast('Nota recusada. Ela não entra nas contas a pagar.');
       }
       if (d.ofxlanca) { const x = S.ofx.find((y) => y.id === d.ofxlanca); if (x) { b.disabled = true; await lancarOFX(x); toast('Lançado. Confira a categoria em Buscar.'); } return; }
