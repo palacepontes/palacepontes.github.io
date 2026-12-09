@@ -99,7 +99,7 @@
       for (const p of lista) {
         const usa = Math.min(pago, p.valor); pago = r2(pago - usa);
         const falta = r2(p.valor - usa);
-        if (falta > 0.05) out.push({ compraId: c.id, fornecedor: c.fornecedor, numero: c.numero, venc: p.venc || '', valor: falta, aprovacao: c.aprovacao || 'aprovada', parcela: parts.length > 1 });
+        if (falta > 0.05) out.push({ compraId: c.id, fornecedor: c.fornecedor, cnpj: c.cnpj, numero: c.numero, venc: p.venc || '', valor: falta, aprovacao: c.aprovacao || 'aprovada', parcela: parts.length > 1 });
       }
     }
     return out.sort((a, b) => (a.venc || '').localeCompare(b.venc || ''));
@@ -116,7 +116,7 @@
         <div class="k"><span class="lbl">Atrasadas</span><span class="v num out">${BRL(g.sAtr)}</span></div><div class="k"><span class="lbl">Vencem hoje</span><span class="v num">${BRL(g.sHoje)}</span></div><div class="k res"><span class="lbl">Próximos 7 dias</span><span class="v num">${BRL(g.sProx)}</span></div></section>
       <section class="card"><h3 style="font-size:16px">Por vencimento</h3>${l.length ? `<div class="list">${l.map((x) => `<div class="item" style="cursor:default"><span class="ico s">${x.venc && x.venc < h ? '!' : '$'}</span>
         <span style="min-width:0;display:flex;flex-direction:column"><span class="t">${esc(x.fornecedor)}</span><span class="s">${x.venc ? (x.venc === h ? 'vence hoje' : (x.venc < h ? 'venceu ' : 'vence ') + fmtD(x.venc)) : 'sem vencimento'}${x.numero ? ' · nota ' + esc(x.numero) : ''}${x.parcela ? ' · parcela' : ''}</span></span>
-        <span class="r"><b class="num">${BRL(x.valor)}</b>${x.aprovacao === 'pendente' ? '<span class="tag warn">esperando aprovação</span>' : ''}</span></div>`).join('')}</div>` : '<div class="empty">Nenhuma conta em aberto lançada pelo app.</div>'}
+        <span class="r"><b class="num">${BRL(x.valor)}</b>${x.aprovacao === 'pendente' ? '<span class="tag warn">esperando aprovação</span>' : ''}${window.pixBotoes ? window.pixBotoes(x.fornecedor, x.cnpj, x.valor, 'NF' + (x.numero || '')) : ''}</span></div>`).join('')}</div>` : '<div class="empty">Nenhuma conta em aberto lançada pelo app.</div>'}
         <p class="muted" style="margin:0;font-size:13px">Conta paga = entrou num relatório de pagamento ligado à nota, ou foi marcada "já foi paga". As compras antigas das planilhas não entram aqui.</p></section>`;
   }
 
@@ -222,7 +222,7 @@
     }
     const atalhos = [];
     if (can('ler')) atalhos.push(['conferir', 'Aprovar notas'], ['extrato', 'Extrato do banco']);
-    if (can('verValores')) atalhos.push(['pagar', 'Contas a pagar'], ['precos', 'Preços']);
+    if (can('verValores')) atalhos.push(['pagar', 'Contas a pagar'], ['precos', 'Preços'], ['contatos', 'Fornecedores e Pix']);
     const html = inicio0();
     const extra = blocos.join('') + (atalhos.length ? `<div class="atalhos">${atalhos.map(([v, t]) => `<button class="btn ghost" data-go="${v}">${t}</button>`).join('')}</div>` : '');
     const i = html.indexOf('</section>');
