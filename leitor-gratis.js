@@ -101,6 +101,14 @@
     const rec = /RECEBEMOS\s+DE\s+(.+?)\s+OS\s+PRODUTOS/i.exec(t.replace(/\n/g, ' '));
     if (rec) r.emitente.nome = rec[1].trim();
     if (!r.emitente.cnpj) { const c = /(\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})/.exec(t); if (c) r.emitente.cnpj = dig(c[1]); }
+    // Fatura/duplicatas do DANFE: "001 15/12/2026 674,84" (número, vencimento, valor).
+    const fat = /(?:FATURA|DUPLICATA)[\s\S]{0,600}/i.exec(t);
+    if (fat) {
+      const ps = [...fat[0].matchAll(/(\d{2}\/\d{2}\/\d{4})\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g)]
+        .map((m) => ({ vencimento: dataISO(m[1]), valor: dinheiro(m[2]) })).filter((p) => p.vencimento && p.valor);
+      if (ps.length) { r.parcelas = ps.slice(0, 24); r.dataVencimento = ps[0].vencimento; }
+    }
+    if (!r.dataVencimento) { const v = /VENC(?:IMENTO|TO)?\.?\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i.exec(t); if (v) r.dataVencimento = dataISO(v[1]); }
     if (!r.valorTotal) r.avisos.push('Valor não encontrado: confira.');
     if (!chave) r.avisos.push('Chave de acesso não encontrada: confira número e fornecedor.');
     r.confianca = chave && r.valorTotal ? 0.8 : 0.5;
